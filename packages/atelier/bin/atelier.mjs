@@ -6,9 +6,15 @@ import {parse} from '@astrojs/compiler-rs';
 import {analyzeSource} from '../src/dev-studio/source-engine.js';
 import {getHostConfig} from '../src/workbench-server/host-config.js';
 const args=process.argv.slice(2),command=args.shift(),flag=args.indexOf('--project');
-if(!['analyze','serve'].includes(command)||flag<0||!args[flag+1])throw Error('Usage: atelier analyze|serve --project <directory>');
+if(!['analyze','serve','mcp','check','init-agents'].includes(command)||flag<0||!args[flag+1])throw Error('Usage: atelier analyze|serve|mcp|check|init-agents --project <directory>');
 const root=await realpath(path.resolve(args[flag+1]));
-if(command==='analyze'){
+if(command==='mcp'){
+ const {serveStdio}=await import('../src/mcp/server.js');serveStdio({root});
+}else if(command==='check'){
+ const {checkProject}=await import('../src/workbench-server/project-check.js'),report=await checkProject(root);console.log(JSON.stringify(report,null,2));process.exitCode=report.ok?0:1;
+}else if(command==='init-agents'){
+ const {execFileSync}=await import('node:child_process'),repoRoot=execFileSync('git',['rev-parse','--show-toplevel'],{cwd:root,encoding:'utf8'}).trim(),{initAgents}=await import('../src/mcp/init-agents.js');console.log(JSON.stringify(await initAgents({repoRoot:path.resolve(repoRoot),projectRoot:root}),null,2));
+}else if(command==='analyze'){
  const manifest=JSON.parse(await readFile(path.join(root,'package.json'),'utf8')),deps={...manifest.dependencies,...manifest.devDependencies};
  const framework=deps.next?'next':deps.astro?'astro':deps.vite?'vite':'unknown',files=[];
  async function visit(dir){for(const entry of await readdir(dir,{withFileTypes:true})){if(entry.isSymbolicLink()||['node_modules','.git','.companion','dist','.next','.astro'].includes(entry.name))continue;const file=path.join(dir,entry.name);if(entry.isDirectory())await visit(file);else if(/\.(astro|[jt]sx?|vue|svelte|html|css)$/.test(file))files.push(path.relative(root,file).replaceAll('\\','/'));}}

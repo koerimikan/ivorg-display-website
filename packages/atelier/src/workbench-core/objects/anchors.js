@@ -28,5 +28,14 @@ export function resolveAnchor(anchor, source) {
   if (anchor.kind === 'range') return { state: 'read-only', reason: 'RANGE_NOT_WRITABLE', anchor };
   const all = indexAnchors(source, anchor.file);
   const matches = all.filter(a => (anchor.kind === 'attr' ? a.domId === anchor.domId : anchor.kind === 'content' ? a.tag === anchor.tag && a.text === anchor.text : a.path === anchor.path && a.tag === anchor.tag) && (!anchor.fingerprint || a.fingerprint===anchor.fingerprint));
-  return matches.length === 1 ? { state: 'bound', anchor: matches[0] } : { state: matches.length ? 'ambiguous' : 'unbound' };
+  if (matches.length === 1) return { state: 'bound', anchor: matches[0] };
+  if (matches.length || anchor.kind !== 'structural' || !anchor.fingerprint) return { state: matches.length ? 'ambiguous' : 'unbound' };
+  // Structural paths are ordinal-based, so inserting a same-tag sibling earlier
+  // shifts them. Relocate only when the fingerprint identifies exactly one
+  // element: first among the old parent's children, then anywhere in the file.
+  const parent = anchor.path.slice(0, anchor.path.lastIndexOf('/'));
+  const same = all.filter(a => a.tag === anchor.tag && a.fingerprint === anchor.fingerprint);
+  const siblings = same.filter(a => a.path.slice(0, a.path.lastIndexOf('/')) === parent);
+  const found = siblings.length === 1 ? siblings : same.length === 1 ? same : [];
+  return found.length ? { state: 'bound', relocated: true, anchor: found[0] } : { state: same.length ? 'ambiguous' : 'unbound' };
 }

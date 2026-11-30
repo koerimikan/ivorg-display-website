@@ -25,6 +25,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run check
       - run: npm run gate -- P4
       - run: npm run test:workspace
       - run: npm run build
