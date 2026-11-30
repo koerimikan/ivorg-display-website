@@ -51,18 +51,26 @@ GitHub → Settings → Developer settings → Fine-grained tokens → Generate�
 
 `cloudflared` 已经装好，ivorg.net 的 DNS 也已经在 Cloudflare。
 
+**这台电脑上已经有别的隧道**（`~/.cloudflared/config.yml` 和 `cert.pem` 属于 CodeRail）。Studio 用自己单独的证书和配置，不要改动它们：
+
 ```powershell
+$studio = "$env:USERPROFILE\.atelier-studio"
+# 1) 登录 ivorg.net 所在的 Cloudflare 账号；证书单独存放，不覆盖已有的 cert.pem
+Copy-Item "$env:USERPROFILE\.cloudflared\cert.pem" "$env:USERPROFILE\.cloudflared\cert.pem.coderail" -ErrorAction SilentlyContinue
 cloudflared tunnel login
-cloudflared tunnel create ivorg-studio
-cloudflared tunnel route dns ivorg-studio studio.ivorg.net
-cloudflared tunnel route dns ivorg-studio studio-preview.ivorg.net
+Move-Item -Force "$env:USERPROFILE\.cloudflared\cert.pem" "$studio\cert.pem"
+Move-Item -Force "$env:USERPROFILE\.cloudflared\cert.pem.coderail" "$env:USERPROFILE\.cloudflared\cert.pem" -ErrorAction SilentlyContinue
+# 2) 建隧道和两个 DNS 记录
+cloudflared tunnel --origincert "$studio\cert.pem" create --credentials-file "$studio\tunnel.json" ivorg-studio
+cloudflared tunnel --origincert "$studio\cert.pem" route dns ivorg-studio studio.ivorg.net
+cloudflared tunnel --origincert "$studio\cert.pem" route dns ivorg-studio studio-preview.ivorg.net
 ```
 
-`%USERPROFILE%\.cloudflared\config.yml`（`<UUID>` 用 create 时打印出来的值）：
+`%USERPROFILE%\.atelier-studio\cloudflared.yml`（**不是** `~/.cloudflared/config.yml`）：
 
 ```yaml
 tunnel: ivorg-studio
-credentials-file: C:\Users\<你>\.cloudflared\<UUID>.json
+credentials-file: C:\Users\<你>\.atelier-studio\tunnel.json
 ingress:
   - hostname: studio.ivorg.net
     service: http://127.0.0.1:4323
@@ -86,7 +94,7 @@ Cloudflare Zero Trust → Access → Applications → Add → Self-hosted：
 开两个终端：
 
 ```powershell
-cloudflared tunnel run ivorg-studio
+cloudflared tunnel --config "$env:USERPROFILE\.atelier-studio\cloudflared.yml" run ivorg-studio
 ```
 
 ```powershell
