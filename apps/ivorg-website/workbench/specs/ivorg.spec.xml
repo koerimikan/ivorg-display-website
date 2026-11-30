@@ -56,7 +56,7 @@
     <Param name="domId" type="string" required="false" value="home-cover-poster" />
   </ComponentObject>
 
-  <ComponentObject id="cmp.siteLayout" tag="SiteLayout" kind="layout" sourceRef="src/layouts/SiteLayout.astro:1-35">
+  <ComponentObject id="cmp.siteLayout" tag="SiteLayout" kind="layout" sourceRef="src/layouts/SiteLayout.astro:1-33">
     <Description>Shell of every page: ClientRouter swaps the document, the top bar carries brand, nav,
       clock and toggles, main is the slot. PageWipe persists across navigations.</Description>
     <Slot name="default" required="true" accepts="pageContent" />
@@ -215,8 +215,8 @@
         <Text>Club writing by IVORG members. Prices and release dates are as announced when each piece was written.</Text>
       </Node>
     </ComponentZone>
-    <ComponentZone id="zone.news.reader" gridLabel="EDITORIAL READER" tagHint="section" role="region" domId="editorial" sourceRef="src/pages/newsletter.astro:39-82">
-      <Mechanism id="mech.issueSwitch" queryParam="issue" normalization="padStart(2,'0'); accepts '3' and '03'" fallback="index 0" writeback="replaceState" nextWrap="modulo" sourceRef="src/scripts/newsletter.js:97-113">
+    <ComponentZone id="zone.news.reader" gridLabel="EDITORIAL READER" tagHint="section" role="region" domId="editorial" sourceRef="src/pages/newsletter.astro:41-49">
+      <Mechanism id="mech.issueSwitch" queryParam="issue" normalization="padStart(2,'0'); accepts '3' and '03'" fallback="index 0" writeback="replaceState" nextWrap="modulo" sourceRef="src/scripts/newsletter.js:21-37">
         <Description>Issue switching is client-side only: rebuild #reader-body, update aria-pressed and
           #reader-position, rewrite ?issue= with replaceState, dispatch ivorg:layout. No navigation, no
           wipe.</Description>
@@ -309,10 +309,10 @@
     <TransitionBinding id="bnd.load.disco.entrance" fromPage="page.discography" toPage="page.discography" definitionRef="td.entranceHome" trigger="pageLoad" effect="inPlace" enabled="true" />
   </TransitionObject>
 
-  <TransitionObject id="tx.readerSwap" transitionKind="inPlace" reusable="true" instancePolicy="perClick" sourceRef="src/scripts/newsletter.js:122-133">
+  <TransitionObject id="tx.readerSwap" transitionKind="inPlace" reusable="true" instancePolicy="perClick" sourceRef="src/scripts/newsletter.js:46-57">
     <Description>Reader swap keeps the route: rebuild the reader subtree, update aria state and the URL
       query, announce layout. Never triggers a wipe, which is why the self binding is disabled.</Description>
-    <TransitionDefinition id="td.readerReplace" implSymbol="renderIssue" implSource="src/scripts/newsletter.js:122-133" phase="inPlace">
+    <TransitionDefinition id="td.readerReplace" implSymbol="renderIssue" implSource="src/scripts/newsletter.js:46-57" phase="inPlace">
       <Param name="writeback" type="enum" required="true" value="replaceState" values="replaceState,pushState,none" sourceRef="src/scripts/newsletter.js:112" />
       <Param name="announce" type="string" required="false" value="ivorg:layout" />
     </TransitionDefinition>

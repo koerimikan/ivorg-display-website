@@ -1,0 +1,3 @@
+[mcp_servers.atelier]
+command = "node"
+args = ["packages/atelier/bin/atelier.mjs","mcp","--project","apps/ivorg-website"]
