@@ -11,6 +11,7 @@ import { validateGraph, projectTopology } from '../workbench-core/objects/graph.
 import { resolveAnchor } from '../workbench-core/objects/anchors.js';
 import { createChangeApi } from './change-api.js';
 import { createSecurity } from './security-api.js';
+import { withStudioOrigins } from './studio-origins.js';
 import {projectObservedObjects} from './registry-identity.js';
 
 const assets = {
@@ -48,12 +49,12 @@ export async function loadProject(root) {
   return { fixtureRevision,resolvedObjects:[...validateGraph(projected).resolved.values()], graph:projected, topology: projectTopology(projected), anchors, sourceRevision: await sourceRevision(root) };
 }
 
-export async function createControlServer({ root, port = 4323, enableWrites = false }) {
+export async function createControlServer({ root, port = 4323, enableWrites = false, studio = null }) {
   root = await realpath(root);
   const project = await loadProject(root);
   const host=getHostConfig(root);if(host.projectId&&host.projectId!==project.graph.projectId)throw Error('HOST_PROJECT_SCOPE');
   if(enableWrites&&host.profile!=='ivorg-v1')throw Object.assign(Error('HOST_WRITE_ADAPTER_UNAVAILABLE'),{code:'HOST_WRITE_ADAPTER_UNAVAILABLE',status:501});
-  const security=enableWrites?await createSecurity({root,projectId:project.graph.projectId,controlUrl:()=>`http://127.0.0.1:${server.address()?.port??port}`,specDigest:async()=>hash(await readFile(path.join(root,getHostConfig(root).specFile),'utf8'))}):null;
+  const security=enableWrites?await createSecurity({root,projectId:project.graph.projectId,controlUrl:()=>`http://127.0.0.1:${server.address()?.port??port}`,studio:studio&&{authorFor:studio.authorFor,agentPerHour:studio.agentPerHour},specDigest:async()=>hash(await readFile(path.join(root,getHostConfig(root).specFile),'utf8'))}):null;
   const changes = enableWrites ? await createChangeApi(root,{security}) : null;
   const sessionId = `sess.${randomUUID()}`;
   const actor = Object.freeze({ userId: 'local-owner', projectId: project.graph.projectId, sessionId,
@@ -61,21 +62,25 @@ export async function createControlServer({ root, port = 4323, enableWrites = fa
   const events = [{ seq: 1, kind: 'control.ready', actorUserId: actor.userId, projectId: actor.projectId, sessionId }];
   const server = http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options','nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src http://127.0.0.1:4321; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src http://127.0.0.1:4321${studio?' '+studio.previewOrigin:''}; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`);
     const json = (status, value) => { res.statusCode = status; res.setHeader('Content-Type','application/json'); res.end(JSON.stringify(value)); return true; };
     try {
-      const expectedHost = `127.0.0.1:${server.address()?.port}`;
-      if (req.headers.host !== expectedHost || !['127.0.0.1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) return json(403, { error:'LOOPBACK_HOST' });
-      if (req.headers.origin && req.headers.origin !== `http://${expectedHost}`) return json(403, { error: 'ORIGIN' });
-      if(!['GET','HEAD'].includes(req.method)&&security&&req.headers.origin!==`http://${expectedHost}`)return json(403,{error:'ORIGIN'});
+      // Studio: the tunnel connector runs on this machine, so the socket stays loopback;
+      // only the public Host/Origin pair is added to the allow-list.
+      const loopbackHost = `127.0.0.1:${server.address()?.port}`, publicHost = studio ? new URL(studio.controlOrigin).host : null;
+      const expectedHost = req.headers.host === publicHost ? publicHost : loopbackHost, selfOrigin = expectedHost === publicHost ? studio.controlOrigin : `http://${loopbackHost}`;
+      if ((req.headers.host !== loopbackHost && req.headers.host !== publicHost) || !['127.0.0.1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) return json(403, { error:'LOOPBACK_HOST' });
+      if (req.headers.origin && req.headers.origin !== selfOrigin) return json(403, { error: 'ORIGIN' });
+      if(!['GET','HEAD'].includes(req.method)&&security&&req.headers.origin!==selfOrigin)return json(403,{error:'ORIGIN'});
       if(security&&await security.handle(req,new URL(req.url,`http://${expectedHost}`),json,res))return;
       if(changes && req.url.startsWith('/api/change/')) {
-        if(req.method!=='GET'&&req.headers.origin!==`http://${expectedHost}`)return json(403,{error:'ORIGIN'});
+        if(req.method!=='GET'&&req.headers.origin!==selfOrigin)return json(403,{error:'ORIGIN'});
         if(await changes(req,new URL(req.url,`http://${expectedHost}`),json))return;
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, { error:'P1_READ_ONLY' });
       const url = new URL(req.url, `http://${expectedHost}`);
-      if (url.pathname === '/api/health') return json(200, { stage:enableWrites?'P4':'P1', readOnly:!enableWrites, origin:`http://${expectedHost}`, previewOrigin:'http://127.0.0.1:4321', sessionId });
+      if (url.pathname === '/api/health') return json(200, { stage:enableWrites?'P4':'P1', readOnly:!enableWrites, origin:selfOrigin, previewOrigin:studio?.previewOrigin||'http://127.0.0.1:4321', studio:!!studio, sessionId });
+      if (studio && url.pathname === '/api/studio/status') return json(200, studio.status?.() || {});
       if (url.pathname === '/api/project') return json(200, { ...(enableWrites?await loadProject(root):project), actor:req.actor||actor });
       if (url.pathname === '/api/events') return json(200, events);
       if (url.pathname === '/api/analyze') return json(200, { adapter:'HumanOutOfBandAdapter', readOnly:true, pages:project.topology.pages.length, bindings:project.topology.bindings.length, adjacencies:project.topology.adjacencies, unbound:project.anchors.filter(a=>a.state!=='bound') });
@@ -89,7 +94,7 @@ export async function createControlServer({ root, port = 4323, enableWrites = fa
       const target = await realpath(path.join(engineRoot, asset[0]));
       if (!target.startsWith(engineRoot + path.sep)) return json(403, { error:'ASSET_BOUNDARY' });
       res.setHeader('Content-Type',`${asset[1]}; charset=utf-8`);
-      let body=req.method==='HEAD'?'':await readFile(target);if(url.pathname==='/'&&body)body=body.toString().replace('<html',`<html data-atelier-profile="${host.profile==='ivorg-v1'?'ivorg-rhine':'generic'}"`);res.end(body);
+      let body=req.method==='HEAD'?'':await readFile(target);if(studio&&url.pathname==='/src/workbench-core/bridge.js'&&body)body=withStudioOrigins(body.toString(),studio);if(url.pathname==='/'&&body)body=body.toString().replace('<html',`<html data-atelier-profile="${host.profile==='ivorg-v1'?'ivorg-rhine':'generic'}" data-preview-origin="${studio?.previewOrigin||'http://127.0.0.1:4321'}"`);res.end(body);
     } catch(error) { json(error.status||500, { error:error.code||'CONTROL_FAILURE' }); }
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port,'127.0.0.1',resolve); });
