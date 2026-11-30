@@ -1,4 +1,6 @@
 // Step-one research implementation. The default workbench renderer remains available.
+// Studio serves the preview from a public origin; the control server stamps it on <html>.
+const previewOrigin=()=>globalThis.document?.documentElement?.dataset?.previewOrigin||'http://127.0.0.1:4321';
 export function rhineWaveDepth(index,seconds){return 18*Math.sin(seconds*Math.PI*2/7.5+[Math.PI/2,-Math.asin(1/3),Math.PI/3][index]);}
 export function rhineLayout(topology) {
   const ids=['page.home','page.discography','page.newsletter'];
@@ -91,7 +93,7 @@ export function renderRhineStudy(host,topology,account={},actions={}){
    svg.append(svgNode(doc,'circle',{cx:point.x,cy:point.y,r:.01,fill:'transparent','data-seam-wire':route.id+':'+end}));
   }}
   const face=make('div','rl-panel-face'),label=make('div','rl-panel-label');label.append(make('b','',`0${index+1}`),make('span','',panel.id.split('.').at(-1).toUpperCase()),make('small','','LIVE'));
-  const aperture=make('div','rl-aperture');aperture.setAttribute('inert','');aperture.setAttribute('aria-hidden','true');const frame=make('iframe');frame.title=`${page.fields.title} 真实缩略图`;frame.src='http://127.0.0.1:4321'+routes[panel.id];frame.setAttribute('sandbox','allow-same-origin');frame.setAttribute('referrerpolicy','no-referrer');frame.setAttribute('tabindex','-1');aperture.append(frame);
+  const aperture=make('div','rl-aperture');aperture.setAttribute('inert','');aperture.setAttribute('aria-hidden','true');const frame=make('iframe');frame.title=`${page.fields.title} 真实缩略图`;frame.src=previewOrigin()+routes[panel.id];frame.setAttribute('sandbox','allow-same-origin');frame.setAttribute('referrerpolicy','no-referrer');frame.setAttribute('tabindex','-1');aperture.append(frame);
   const select=make('button','rl-page-select');select.type='button';select.setAttribute('aria-label',`查看页面 ${panel.id}`);select.dataset.nodeId=panel.id;
   select.addEventListener('click',event=>{host.dataset.selectedPageId=panel.id;selection.textContent=`PAGE / ${panel.id}`;if(actions.openPage){clearTimeout(pageOpenTimer);if(event.detail===0)actions.openPage(panel.id);else pageOpenTimer=setTimeout(()=>{pageOpenTimer=0;if(!disposed&&!stagePaused)actions.openPage(panel.id);},260);}});
   select.addEventListener('dblclick',()=>{clearTimeout(pageOpenTimer);pageOpenTimer=0;rig.focus(panel);});
@@ -334,7 +336,7 @@ export function renderAstrolabe(host, topology, objects, open) {
   for(const page of topology.pages){
     const route=routes[page.objectId];if(!route||route!==page.fields.route)throw new Error('MINIATURE_ROUTE_NOT_ALLOWED');
     const p=layout.positions.get(page.objectId),window=document.createElement('div');window.className='portal-miniature';window.dataset.page=page.objectId;window.style.left=`${p.x-90}px`;window.style.top=`${p.y-90}px`;
-    const frame=document.createElement('iframe');frame.className='miniature-page';frame.title=`${page.fields.title} / 实际网页静态缩略`;frame.setAttribute('sandbox','allow-same-origin');frame.setAttribute('tabindex','-1');frame.setAttribute('scrolling','no');frame.setAttribute('referrerpolicy','no-referrer');frame.setAttribute('loading','eager');frame.src='http://127.0.0.1:4321'+route;
+    const frame=document.createElement('iframe');frame.className='miniature-page';frame.title=`${page.fields.title} / 实际网页静态缩略`;frame.setAttribute('sandbox','allow-same-origin');frame.setAttribute('tabindex','-1');frame.setAttribute('scrolling','no');frame.setAttribute('referrerpolicy','no-referrer');frame.setAttribute('loading','eager');frame.src=previewOrigin()+route;
     const status=document.createElement('span');status.className='miniature-loading';status.textContent='CONNECTING / '+page.objectId.split('.').at(-1).toUpperCase();frame.addEventListener('load',()=>{window.dataset.loaded='true';status.hidden=true;});frame.addEventListener('error',()=>{status.textContent='PREVIEW OFFLINE / 打开页面重试';});
     const glass=s('svg',{class:'portal-glass',viewBox:'0 0 180 180','aria-hidden':'true'}),glassDefs=s('defs'),reflection=s('radialGradient',{id:'glass-'+page.objectId.replaceAll('.','-')});
     for(const radius of [0,.35,.6,.75,.85,.9,.94,.97,.985,.995,1])reflection.append(s('stop',{offset:radius,'stop-color':'#d6efff','stop-opacity':(glassReflectance(Math.sqrt(1-radius*radius))*.32).toFixed(4)}));

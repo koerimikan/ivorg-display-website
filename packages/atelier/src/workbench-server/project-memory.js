@@ -56,7 +56,7 @@ async function commitOnly(root,file,message){
 }
 async function gitAuthor(root){try{const name=await git(root,'config','user.name'),email=await git(root,'config','user.email');return email?`${name} <${email}>`:name;}catch{return '';}}
 
-export function createProjectMemory({root,autoCommit=true}){
+export function createProjectMemory({root,autoCommit=true,authorFor=null}){
   const dir=path.join(root,MEMORY_DIR);
   async function graph(){return (await readCanonicalRegistry(root)).registry.graph;}
   async function list(){let names;try{names=(await readdir(dir)).filter(n=>n.endsWith('.md')).sort();}catch(e){if(e.code==='ENOENT')return {entries:[],invalid:[]};throw e;}
@@ -88,7 +88,7 @@ export function createProjectMemory({root,autoCommit=true}){
     const text=content.replaceAll(os.homedir(),'[HOME]').replaceAll(os.homedir().replaceAll('\\','/'),'[HOME]');
     const g=await graph(),out=[];for(const id of objects){const o=g.objects.find(x=>x.objectId===id);if(!o)deny('MEMORY_BIND_TARGET',400);out.push({object:id,hash:objectHash(o)});}
     for(const file of files){const h=await fileHash(root,file);if(!h)deny('MEMORY_BIND_TARGET',400);out.push({file,hash:h});}
-    const created=new Date().toISOString(),id=`${created.slice(0,10)}-${slug(text)}-${randomBytes(4).toString('hex').slice(0,6)}`,author=(await gitAuthor(root))||actor.userId;
+    const created=new Date().toISOString(),id=`${created.slice(0,10)}-${slug(text)}-${randomBytes(4).toString('hex').slice(0,6)}`,author=authorFor?authorFor(actor):(await gitAuthor(root))||actor.userId;
     const entry={id,author,created,kind,binds:out,supersedes:[...new Set(supersedes)],content:text},rel=MEMORY_DIR+'/'+id+'.md';
     await mkdir(dir,{recursive:true});await writeFile(path.join(root,rel),serialize(entry),{flag:'wx'});
     const commit=autoCommit?await commitOnly(root,rel,`memory: ${id}`):{committed:false,reason:'AUTO_COMMIT_DISABLED'};
