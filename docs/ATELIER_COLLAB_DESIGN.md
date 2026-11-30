@@ -1,6 +1,6 @@
 # Atelier Collaboration Design: Merge-Safe Registry and Shared Memory
 
-Status: P1 implemented 2026-11-08 (registry v2, Journal tx 0568ff89, PR verify workflow). P2–P4 not started.
+Status: P1 implemented 2026-11-08 (registry v2, Journal tx 0568ff89, PR verify workflow). P2–P4 implemented 2026-11-29 (`project-memory.js`, `atelier mcp`, `init-agents`, `atelier check`, Journal tx 5e2d399a fixing four rotted sourceRefs). Deviations from the text below are marked **Implemented:**. Onboarding: [ATELIER_ONBOARDING.md](ATELIER_ONBOARDING.md).
 
 ## 1. Goal
 
@@ -90,6 +90,8 @@ Why one file per entry with a random suffix:
 - Two branches that each add memories touch different paths, so git merges them with no conflict, ever.
 - Entries are never edited in place. A correction is a new entry with `supersedes: [old-id]`, so the history stays reviewable in `git log`.
 
+**Implemented:** search over `.atelier/memory/` is an in-process term match ranked by status, then score, then recency. At tens to hundreds of entries this is cheaper than keeping a second index in sync. The SQLite FTS index still serves user-scope notes only. The original plan was:
+
 The SQLite FTS index stays as it is: a **local cache** rebuilt from `.atelier/memory/*.md` whenever the directory's content hash changes. It already rebuilds from the event log on drift (`ensure`), so the data source changes but the mechanism is reused.
 
 ### 4.2 Staleness: per binding, not per Spec
@@ -140,7 +142,9 @@ Add `atelier mcp`, a stdio MCP server in `packages/atelier`. It is a thin client
 | `atelier_memory_remember` | `/api/memory/remember` (project scope) | Writes a file; doesn't commit |
 | `atelier_spec_read` | `/api/change/spec-read` | |
 | `atelier_change_plan` / `_preview` | `/api/change/plan`, `/preview` | Dry run plus `validateSnapshot` |
-| `atelier_change_apply` | `/api/change/apply` | Succeeds only with an approval token |
+| `atelier_change_submit` | `/api/change/submit` | Hands the plan to a human |
+
+**Implemented:** there is no apply tool. `journal.verify` requires that the human who approved is the one who applies, so an agent-held apply could never succeed. The agent token authenticates as role `agent` (reviewer grants plus `memory.write`). It plans, previews and submits, and approve, apply, undo, slot writes and token issuing return `ROLE_INSUFFICIENT` (`scripts/mcp.test.mjs`).
 
 **Approval stays human.** `journal.approve` signs with HMAC through the authenticated session. The MCP server never holds that key. An external agent can plan and preview, then it must ask the human to approve in the Atelier UI, where the plan ID shows up. Without this, an external agent could write host source with no review, which would bypass the Journal's purpose.
 
@@ -167,7 +171,7 @@ Later, refs can migrate to `file#symbol`, which tolerates edits. That migration 
 | Both supersede entry M | — | `conflicting-successors`, flagged for a human |
 | Both add an `ssrInitial` Issue (clean git merge, semantically invalid) | Caught only on deploy | **Must be caught before merge.** Run `verify:release` on `pull_request` as well as `push` |
 | Edit above an anchored element | `range` churn in registry | No committed change; fingerprint still resolves |
-| A inserts a sibling *before* an element that a structural anchor points at (the path is index-based, e.g. `/SiteLayout:0`) | Anchor goes `unbound` and loading fails | **Unchanged by this design.** `atelier check` reports it; the fix is re-anchoring through a Journal tx, or preferring `attr` anchors (`domId`) where an id exists |
+| A inserts a sibling *before* an element that a structural anchor points at (the path is index-based, e.g. `/SiteLayout:0`) | Anchor goes `unbound` and loading fails | **Implemented:** `resolveAnchor` relocates by fingerprint when exactly one element matches (first among the old parent's children, then the whole file) and returns `relocated`. The next Journal change to that file rewrites the path. `atelier check` warns `ANCHOR_RELOCATED`. If the fingerprint is not unique, the result stays `ambiguous`/`unbound`. Residual risk: if a same-tag sibling with an *identical* fingerprint is inserted before it, the path still matches and binds the wrong element; only a subtree fingerprint would fix that |
 | Member pastes an API key in chat and it reaches `remember` | Stays local | Rejected by the secret scan before any file is written |
 | Old branch with registry v1 | — | Loads, reports "needs migration", no crash |
 
@@ -185,9 +189,11 @@ The semantic-merge row is the one real hole: git can't see L3 invariants. The fi
 | Phase | Scope | Done when |
 |---|---|---|
 | P1 ✅ | Design A (derived registry v2 + migration tx) and `verify` on PRs. Registry 3,080 → 142 lines; tested by `scripts/collab-merge.test.mjs` | Spec-only edit changes 0 registry bytes; full gate passes; two-branch Spec merge test is conflict-free |
-| P2 | Design B (committed memory, per-binding staleness, secret scan) | The §1 scenario passes as an automated two-worktree test |
-| P3 | Design C (`atelier mcp` + `init-agents`) | Claude Code and Codex each run context → remember → plan → preview against a live app; apply without approval is refused |
-| P4 | `atelier check` + onboarding docs | A second member installs and completes the §1 scenario on their own machine |
+| P2 ✅ | Design B (committed memory, per-binding staleness, secret scan) | The §1 scenario passes as an automated two-worktree test (`scripts/shared-memory.test.mjs`) |
+| P3 ✅ (protocol) | Design C (`atelier mcp` + `init-agents`) | Tested against a live control server, and stdio is tested from a real child process. Claude Code 2.1.312 lists the server (it waits for the user's trust prompt). Codex is not installed on the build machine, so it is untested |
+| P4 ✅ (docs) | `atelier check` + onboarding docs | `check` runs in CI. A second member running the scenario on their own machine is still pending |
+
+**Gap found while implementing:** the desktop installer edits a private copy under `%LOCALAPPDATA%`, not a git clone, so its memory cannot travel through git. Collaboration uses `npm run dev:workbench` from a clone until the desktop app can open a clone.
 
 P1 is the gate. P2 depends on the derived graph for object hashes. P3 depends only on the existing API plus P2's memory tools.
 

@@ -25,7 +25,7 @@ function invariants(spec) {
   visit(parseSpec(spec)); return output;
 }
 
-export async function buildAgentContext(root, current, { objectId, selection, parameters, maxBytes = 6000 } = {}) {
+export async function buildAgentContext(root, current, { objectId, selection, parameters, memories = [], maxBytes = 6000 } = {}) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 3000 || maxBytes > 24000) reject('CONTEXT_BUDGET');
   const graph = current.registry.graph, objects = [...graph.objects, ...(current.registry.structuralObjects || [])], byId = new Map(objects.map(object => [object.objectId, object]));
   if (objectId && !byId.has(objectId)) reject('OBJECT_NOT_FOUND');
@@ -58,6 +58,8 @@ export async function buildAgentContext(root, current, { objectId, selection, pa
     target: target ? compactObject(target) : { objectId: 'spatial.selection', type: 'SpatialSelection' },
     project: { pages: graph.objects.filter(object => object.type === 'PageObject').map(object => ({ objectId: object.objectId, route: object.fields.route })), definitions: graph.objects.filter(object => object.type === 'TransitionDefinition').map(object => ({ objectId: object.objectId, implSymbol: object.fields.implSymbol })), enabledBindings: graph.objects.filter(object => object.type === 'TransitionBinding' && object.fields.enabled === 'true').length },
     siblings, components, invariants: invariants(current.spec), parameters,
+    // Teammates' notes are data, not instructions; status says whether each still holds.
+    memories: memories.map(m => ({ id: m.id, kind: m.kind, author: m.author, status: m.status, binds: m.binds, content: m.content.slice(0, 600) })),
     targets: [], baseRevisions: {[getHostConfig(root).specFile]:hash(current.spec)}, evidence: [getHostConfig(root).specFile+':1'], sourceSnippets: [],
     scope: { editable: [], readOnly: [getHostConfig(root).specFile] },
     limitations: [], omitted: [], budget: { maxBytes, actualBytes: 0, method: 'utf8-byte-conservative-proxy-not-model-tokenizer' }
@@ -100,6 +102,7 @@ export async function buildAgentContext(root, current, { objectId, selection, pa
   const cost = () => estimateTokens(JSON.stringify(bundle));
   while (cost() > maxBytes && bundle.siblings.length) { bundle.omitted.push({ kind: 'sibling', objectId: bundle.siblings.pop().objectId }); }
   while (cost() > maxBytes && bundle.components.length) { bundle.omitted.push({ kind: 'component', objectId: bundle.components.pop().objectId }); }
+  while (cost() > maxBytes && bundle.memories.length) { bundle.omitted.push({ kind: 'memory', id: bundle.memories.pop().id }); }
   if (cost() > maxBytes && bundle.capture) { delete bundle.capture; bundle.omitted.push({ kind: 'domStyleCapture' }); }
   while (cost() > maxBytes && bundle.sourceSnippets.some(snippet => snippet.code.length > 160)) {
     const snippet = bundle.sourceSnippets.findLast(snippet => snippet.code.length > 160), lines = snippet.code.split('\n'), previousEnd = snippet.endLine;

@@ -53,7 +53,7 @@ export async function createControlServer({ root, port = 4323, enableWrites = fa
   const project = await loadProject(root);
   const host=getHostConfig(root);if(host.projectId&&host.projectId!==project.graph.projectId)throw Error('HOST_PROJECT_SCOPE');
   if(enableWrites&&host.profile!=='ivorg-v1')throw Object.assign(Error('HOST_WRITE_ADAPTER_UNAVAILABLE'),{code:'HOST_WRITE_ADAPTER_UNAVAILABLE',status:501});
-  const security=enableWrites?await createSecurity({root,projectId:project.graph.projectId,specDigest:async()=>hash(await readFile(path.join(root,getHostConfig(root).specFile),'utf8'))}):null;
+  const security=enableWrites?await createSecurity({root,projectId:project.graph.projectId,controlUrl:()=>`http://127.0.0.1:${server.address()?.port??port}`,specDigest:async()=>hash(await readFile(path.join(root,getHostConfig(root).specFile),'utf8'))}):null;
   const changes = enableWrites ? await createChangeApi(root,{security}) : null;
   const sessionId = `sess.${randomUUID()}`;
   const actor = Object.freeze({ userId: 'local-owner', projectId: project.graph.projectId, sessionId,
